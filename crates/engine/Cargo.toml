@@ -1,0 +1,38 @@
+[package]
+name = "alethe-voice-engine"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Speech-to-text, text-to-speech and model downloads for Alethe, run as a child process"
+publish = false
+
+[[bin]]
+name = "alethe-voice-engine"
+path = "src/main.rs"
+
+[dependencies]
+alethe-voice-common = { path = "../common" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "net", "time", "process", "io-util", "macros", "fs"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart"] }
+tar = "0.4"
+bzip2 = "0.4"
+sha2 = "0.10"
+sha1 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+regex = "1"
+cpal = "0.15"
+# Decodes compressed speech replies: OpenRouter MP3 and local voice servers (MP3 or WAV).
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "wav", "pcm"] }
+# On-device speech models (Parakeet, Whisper, Piper, Kokoro, Silero VAD). The build script
+# downloads the prebuilt static onnxruntime unless SHERPA_ONNX_ARCHIVE_DIR points at it.
+sherpa-onnx = "1.13.6"
+# The system voice: WinRT on Windows, speech-dispatcher on Linux (libspeechd-dev to build).
+tts = "0.26.3"
+
+[dev-dependencies]
+alethe-voice-common = { path = "../common", features = ["test-support"] }
+tiny_http = "0.12"

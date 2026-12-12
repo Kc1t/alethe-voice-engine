@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  # Publishing is a deliberate action: Actions -> Release -> Run workflow, after the version in
+  # crates/engine/Cargo.toml was bumped and tagged.
+  workflow_dispatch:
+
+jobs:
+  quality:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build ${{ matrix.label }}
+    needs: quality
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            label: Windows x64
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            binary: alethe-voice-engine.exe
+          - platform: ubuntu-22.04
+            label: Linux x64
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+            binary: alethe-voice-engine
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libspeechd-dev
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Build
+        run: cargo build --release --locked -p alethe-voice-engine --target ${{ matrix.target }}
+
+      - name: Package and sign
+        shell: bash
+        env:
+          # The same minisign pair as the Alethe app updater: the app checks the engine archive
+          # against its own updater public key before it runs it.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION="$(cargo pkgid -p alethe-voice-engine | sed 's/.*[#@]//')"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          NAME="alethe-voice-engine-v${VERSION}-${{ matrix.target }}.${{ matrix.archive }}"
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" dist/
+          cd dist
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            7z a -tzip "$NAME" "${{ matrix.binary }}"
+          else
+            tar -czf "$NAME" "${{ matrix.binary }}"
+          fi
+          npx --yes @tauri-apps/cli@2 signer sign "$NAME"
+          test -s "$NAME.sig"
+          echo "ASSET=dist/$NAME" >> "$GITHUB_ENV"
+
+      - name: Upload to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Voice engine $TAG" --notes "Voice engine for Alethe $TAG."
+          gh release upload "$TAG" "$ASSET" "$ASSET.sig" --clobber
